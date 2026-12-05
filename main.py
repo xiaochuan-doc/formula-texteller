@@ -18,7 +18,7 @@ REPO_ID = "xiaochuan-dev/raw-pdf"
 REPO_TYPE = "dataset"
 
 # PDF 文件名
-PDF_FILENAME = "26李艳芳900题-数一习题册.pdf"
+PDF_FILENAME = "26李林880题-试题册（数一）.pdf"
 
 # Hugging Face Token
 # 如果仓库是公开的，可以保持 None
