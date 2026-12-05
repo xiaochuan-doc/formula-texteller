@@ -1,0 +1,17 @@
+[project]
+name = "formula-texteller"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "freexiaochuan", email = "w2239559319@myyahoo.com" }
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "texteller",
+    "pymupdf",
+    "pillow",
+    "huggingface-hub"
+]
+
+
