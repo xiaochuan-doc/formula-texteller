@@ -1,7 +1,6 @@
 import shutil
 import zipfile
 from pathlib import Path
-from collections.abc import Mapping
 
 import pymupdf
 from PIL import Image
@@ -28,12 +27,14 @@ HF_TOKEN = None
 # PDF 渲染 DPI
 RENDER_DPI = 250
 
-# TexTeller 检测模型的输入尺寸
-# 官方预处理会将图片缩放到 1600x1600
-MODEL_INPUT_SIZE = 1600
-
 # 检测器默认置信度阈值为 0.5
 MIN_SCORE = 0.50
+
+# 只保留哪些类别：
+#   None            -> 全部保留（embedding 行内公式 + isolated 独立公式）
+#   {"isolated"}    -> 只要独立公式
+#   {"embedding"}   -> 只要行内公式
+ONLY_LABELS = None
 
 # 裁剪框额外扩展的像素
 CROP_PADDING = 5
@@ -136,60 +137,27 @@ def render_pdf(pdf_path: Path) -> list[Path]:
 
 def get_bbox_values(bbox):
     """
-    兼容 TexTeller Bbox 对象、字典和 NamedTuple。
+    TexTeller 当前 Bbox 结构：
+        Bbox(
+            upper_left_point=Point(x, y),
+            h, w,
+            label,
+            confident,
+            content,
+        )
 
-    TexTeller 检测结果的构造顺序为：
-        Bbox(x, y, height, width, label, score)
+    返回 (x, y, width, height, label, score)，
+    坐标为渲染后页面图片的像素坐标。
     """
-
-    if hasattr(bbox, "_asdict"):
-        values = bbox._asdict()
-
-    elif isinstance(bbox, Mapping):
-        values = bbox
-
-    elif hasattr(bbox, "__dict__"):
-        values = vars(bbox)
-
-    else:
-        values = None
-
-    if values is not None:
-
-        def get_value(names, default=None):
-            for name in names:
-                if name in values:
-                    return values[name]
-            return default
-
-        x = get_value(("x", "xmin", "left"))
-        y = get_value(("y", "ymin", "top"))
-
-        width = get_value(("w", "width"))
-        height = get_value(("h", "height"))
-
-        label = get_value(("label", "class_name", "category"), "unknown")
-        score = get_value(("score", "confidence"), 1.0)
-
-    else:
-        # NamedTuple / 普通序列
-        values = list(bbox)
-
-        if len(values) < 6:
-            raise ValueError(f"无法解析 TexTeller 检测框：{bbox}")
-
-        x, y, height, width, label, score = values[:6]
-
-    if None in (x, y, width, height):
-        raise ValueError(f"检测框缺少坐标信息：{bbox}")
+    point = bbox.upper_left_point
 
     return (
-        float(x),
-        float(y),
-        float(width),
-        float(height),
-        str(label),
-        float(score),
+        float(point.x),
+        float(point.y),
+        float(bbox.w),
+        float(bbox.h),
+        str(bbox.label),
+        float(bbox.confident),
     )
 
 
@@ -197,27 +165,17 @@ def get_bbox_values(bbox):
 # 5. 坐标转换
 # ============================================================
 
-def convert_bbox_to_original(
-    bbox,
-    original_width: int,
-    original_height: int,
-):
+def convert_bbox_to_original(bbox):
     """
-    TexTeller 官方预处理会将原图强制缩放到 1600x1600。
-
-    因此需要将检测坐标映射回原图尺寸。
+    检测坐标已经是原图像素坐标，不需要再缩放。
+    返回 (x1, y1, x2, y2, label, score)。
     """
-
     x, y, width, height, label, score = get_bbox_values(bbox)
 
-    scale_x = original_width / MODEL_INPUT_SIZE
-    scale_y = original_height / MODEL_INPUT_SIZE
-
-    x1 = x * scale_x
-    y1 = y * scale_y
-
-    x2 = (x + width) * scale_x
-    y2 = (y + height) * scale_y
+    x1 = x
+    y1 = y
+    x2 = x + width
+    y2 = y + height
 
     return x1, y1, x2, y2, label, score
 
@@ -233,11 +191,7 @@ def crop_formula(
 ):
     image_width, image_height = image.size
 
-    x1, y1, x2, y2, label, score = convert_bbox_to_original(
-        bbox,
-        image_width,
-        image_height,
-    )
+    x1, y1, x2, y2, label, score = convert_bbox_to_original(bbox)
 
     # 扩展裁剪区域
     x1 = int(max(0, x1 - CROP_PADDING))
@@ -285,6 +239,7 @@ def detect_and_crop(page_images: list[Path]):
     )
 
     total_formula_count = 0
+    label_counts: dict[str, int] = {}
 
     for page_index, image_path in enumerate(page_images):
         page_number = page_index + 1
@@ -309,13 +264,12 @@ def detect_and_crop(page_images: list[Path]):
         page_formula_count = 0
 
         for box_index, bbox in enumerate(boxes):
-            x1, y1, x2, y2, label, score = convert_bbox_to_original(
-                bbox,
-                image.width,
-                image.height,
-            )
+            x1, y1, x2, y2, label, score = convert_bbox_to_original(bbox)
 
             if score < MIN_SCORE:
+                continue
+
+            if ONLY_LABELS is not None and label not in ONLY_LABELS:
                 continue
 
             output_name = (
@@ -335,6 +289,7 @@ def detect_and_crop(page_images: list[Path]):
             if success:
                 page_formula_count += 1
                 total_formula_count += 1
+                label_counts[label] = label_counts.get(label, 0) + 1
 
                 print(
                     f"  [裁剪] {output_name} "
@@ -351,6 +306,8 @@ def detect_and_crop(page_images: list[Path]):
     print("\n========== 检测结束 ==========")
     print(f"总页面数：{len(page_images)}")
     print(f"公式图片数：{total_formula_count}")
+    for label, count in sorted(label_counts.items()):
+        print(f"  {label}: {count}")
 
     return total_formula_count
 
@@ -389,7 +346,6 @@ def make_zip():
         for image_path in formula_images:
 
             # ZIP 内保留相对路径
-            # 方便区分不同 PDF 的结果
             arcname = image_path.relative_to(FORMULA_DIR)
 
             zip_file.write(
