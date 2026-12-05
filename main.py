@@ -18,7 +18,7 @@ REPO_ID = "xiaochuan-dev/raw-pdf"
 REPO_TYPE = "dataset"
 
 # PDF 文件名
-PDF_FILENAME = "26李林880题-试题册（数一）.pdf"
+PDF_FILENAME = "26李艳芳900题-数一习题册.pdf"
 
 # Hugging Face Token
 # 如果仓库是公开的，可以保持 None
@@ -27,8 +27,8 @@ HF_TOKEN = None
 # PDF 渲染 DPI
 RENDER_DPI = 250
 
-# 检测器默认置信度阈值为 0.5
-MIN_SCORE = 0.50
+# 只裁剪 score 大于该值的公式
+MIN_SCORE = 0.90
 
 # 只保留哪些类别：
 #   None            -> 全部保留（embedding 行内公式 + isolated 独立公式）
@@ -264,7 +264,7 @@ def detect_and_crop(page_images: list[Path]):
         for box_index, bbox in enumerate(boxes):
             x1, y1, x2, y2, label, score = convert_bbox_to_original(bbox)
 
-            if score < MIN_SCORE:
+            if score <= MIN_SCORE:
                 continue
 
             if ONLY_LABELS is not None and label not in ONLY_LABELS:
