@@ -137,27 +137,25 @@ def render_pdf(pdf_path: Path) -> list[Path]:
 
 def get_bbox_values(bbox):
     """
-    TexTeller 当前 Bbox 结构：
-        Bbox(
-            upper_left_point=Point(x, y),
-            h, w,
-            label,
-            confident,
-            content,
-        )
+    TexTeller 的 Bbox 真实属性（见 texteller/types/bbox.py）：
+        bbox.p          -> Point，左上角，属性 .x / .y
+        bbox.h, bbox.w  -> 高、宽
+        bbox.label      -> "isolated" 或 "embedding"
+        bbox.confidence -> 置信度
+
+    注意：print(bbox) 里显示的 upper_left_point / confident
+    只是 __repr__ 里的文字，不是真实属性名。
 
     返回 (x, y, width, height, label, score)，
     坐标为渲染后页面图片的像素坐标。
     """
-    point = bbox.upper_left_point
-
     return (
-        float(point.x),
-        float(point.y),
+        float(bbox.p.x),
+        float(bbox.p.y),
         float(bbox.w),
         float(bbox.h),
         str(bbox.label),
-        float(bbox.confident),
+        float(bbox.confidence),
     )
 
 
