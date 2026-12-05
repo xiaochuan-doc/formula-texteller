@@ -8,10 +8,8 @@ authors = [
 ]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "texteller",
     "pymupdf",
     "pillow",
-    "huggingface-hub"
+    "huggingface-hub",
+    "texteller[onnxruntime-gpu]>=1.0.2",
 ]
-
-
